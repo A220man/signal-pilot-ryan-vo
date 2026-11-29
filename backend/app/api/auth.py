@@ -96,7 +96,7 @@ async def login(
     Generates state, nonce, and code_verifier, stores the session,
     and redirects the user to Keycloak's authorization endpoint.
     """
-    if not settings.keycloak_server_url or not settings.keycloak_realm:
+    if not settings.keycloak_server_url or not settings.keycloak_realm or not settings.keycloak_client_id:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Keycloak OIDC not configured",

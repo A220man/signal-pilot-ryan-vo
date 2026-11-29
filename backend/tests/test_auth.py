@@ -7,7 +7,7 @@ import pytest
 from jose import jwt
 
 from app.api.auth import get_current_user, require_role
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.services.auth import OIDCAuthService, AuthSession, Roles, TokenClaims
 
 
@@ -223,3 +223,69 @@ class TestAuthDependencies:
         with pytest.raises(Exception) as exc_info:
             await checker(user)
         assert "Role 'admin' required" in str(exc_info.value)
+
+
+class TestLoginRedirect:
+    @pytest.fixture
+    def settings(self):
+        return Settings(
+            demo_mode=False,
+            keycloak_server_url="https://keycloak.example.com",
+            keycloak_realm="test-realm",
+            keycloak_client_id="test-client",
+            keycloak_redirect_uri="http://localhost:8000/api/v1/auth/callback",
+        )
+
+    def test_build_login_url_contains_state_nonce_pkce(self, settings):
+        """Login URL carries state, nonce, and S256 PKCE challenge."""
+        from urllib.parse import urlparse, parse_qs
+        service = OIDCAuthService(settings)
+        session = service.create_auth_session()
+        url = service.build_login_url(session)
+        parsed = urlparse(url)
+        assert parsed.netloc == "keycloak.example.com"
+        assert "/realms/test-realm/protocol/openid-connect/auth" in parsed.path
+        q = parse_qs(parsed.query)
+        assert q["state"] == [session.state]
+        assert q["nonce"] == [session.nonce]
+        assert q["code_challenge_method"] == ["S256"]
+        # code_challenge must equal S256(verifier)
+        import hashlib, base64
+        expected = base64.urlsafe_b64encode(
+            hashlib.sha256(session.code_verifier.encode()).digest()
+        ).decode().rstrip("=")
+        assert q["code_challenge"] == [expected]
+
+    def test_login_endpoint_redirects_with_pkce(self, settings):
+        """POST /auth/login returns 307 redirect to Keycloak with PKCE params."""
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from app.main import app
+        app.dependency_overrides[get_settings] = lambda: settings
+        try:
+            client = TestClient(app)
+            resp = client.post("/api/v1/auth/login", follow_redirects=False)
+            assert resp.status_code in (307, 302)
+            loc = resp.headers["location"]
+            assert "code_challenge=" in loc
+            assert "code_challenge_method=S256" in loc
+            assert "state=" in loc and "nonce=" in loc
+        finally:
+            app.dependency_overrides.pop(get_settings, None)
+
+    def test_login_missing_client_id_returns_503(self):
+        """Login returns 503 (not 500) when client_id is unset."""
+        from fastapi.testclient import TestClient
+        from app.main import app
+        bad = Settings(
+            demo_mode=False,
+            keycloak_server_url="https://keycloak.example.com",
+            keycloak_realm="test-realm",
+        )
+        app.dependency_overrides[get_settings] = lambda: bad
+        try:
+            client = TestClient(app)
+            resp = client.post("/api/v1/auth/login", follow_redirects=False)
+            assert resp.status_code == 503
+        finally:
+            app.dependency_overrides.pop(get_settings, None)
