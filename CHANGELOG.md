@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.9.0 — work-in-progress checkpoint
+
+Partial code published for continued development. Known issues: STATUS.md.
+
+## [Unreleased]
+
+### Fixed
+- `POST /api/v1/auth/login` now returns `503` instead of an unhandled `500` when
+  `keycloak_client_id` is unset; the guard checks all three required OIDC settings
+  before building the Keycloak authorization URL.
+
+### Added
+- Targeted tests for the login redirect: state, nonce, and S256 PKCE challenge in
+  the Keycloak authorization URL, plus the missing-client_id 503 path.
+
 ## 1.8.0 — work-in-progress checkpoint
 
 Partial code published for continued development. Known issues: STATUS.md.
