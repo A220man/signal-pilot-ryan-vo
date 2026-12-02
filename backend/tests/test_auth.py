@@ -289,3 +289,37 @@ class TestLoginRedirect:
             assert resp.status_code == 503
         finally:
             app.dependency_overrides.pop(get_settings, None)
+
+
+@pytest.mark.asyncio
+async def test_logout_endpoint_redirects_with_keycloak_url(settings):
+    """GET /auth/logout redirects to Keycloak logout URL."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+    app.dependency_overrides[get_settings] = lambda: settings
+    try:
+        client = TestClient(app)
+        resp = client.get("/api/v1/auth/logout")
+        assert resp.status_code in (302, 307, 303)
+        loc = resp.headers["location"]
+        assert "keycloak" in loc.lower() or "auth" in loc.lower()
+        assert "logout" in loc.lower()
+    finally:
+        app.dependency_overrides.pop(get_settings, None)
+
+
+@pytest.mark.asyncio
+async def test_logout_endpoint_with_id_token(settings):
+    """GET /auth/logout with id_token includes id_token_hint."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from unittest.mock import patch
+    app.dependency_overrides[get_settings] = lambda: settings
+    try:
+        client = TestClient(app)
+        resp = client.get("/api/v1/auth/logout", params={"id_token": "fake-id-token"}, follow_redirects=False)
+        assert resp.status_code in (302, 307, 303)
+        loc = resp.headers["location"]
+        assert "id_token_hint=fake-id-token" in loc
+    finally:
+        app.dependency_overrides.pop(get_settings, None)
