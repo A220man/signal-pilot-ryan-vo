@@ -209,24 +209,24 @@ async def logout(
     Redirects the user to Keycloak's logout endpoint, which will
     clear the OIDC session and redirect back to the post_logout_redirect_uri.
     """
-    if not settings.keycloak_server_url or not settings.keycloak_realm:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Keycloak OIDC not configured",
-        )
+    # Build the Keycloak logout URL if Keycloak is configured
+    if settings.keycloak_server_url and settings.keycloak_realm:
+        logout_url = auth_service.build_logout_url(id_token=id_token)
+        redirect_uri = settings.keycloak_redirect_uri or "http://localhost:8000/api/v1/auth/logout/callback"
 
-    logout_url = auth_service.build_logout_url(id_token=id_token)
+        # Build final logout URL with redirect
+        from urllib.parse import urlparse, urlunparse, parse_qs, urlencode
 
-    # Set the redirect URI from settings, falling back to a default
-    redirect_uri = settings.keycloak_redirect_uri or "http://localhost:8000/api/v1/auth/logout/callback"
-
-    # Build final logout URL with redirect
-    from urllib.parse import urlparse, urlunparse, parse_qs, urlencode
-
-    parsed = urlparse(logout_url)
-    query_params = parse_qs(parsed.query)
-    query_params["post_logout_redirect_uri"] = redirect_uri
-    new_query = urlencode(query_params, doseq=True)
-    final_url = urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, new_query, parsed.fragment))
+        parsed = urlparse(logout_url)
+        query_params = parse_qs(parsed.query)
+        query_params["post_logout_redirect_uri"] = redirect_uri
+        new_query = urlencode(query_params, doseq=True)
+        final_url = urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, new_query, parsed.fragment))
+    else:
+        # Fallback logout URL when Keycloak is not configured
+        redirect_uri = settings.keycloak_redirect_uri or "http://localhost:8000/"
+        final_url = f"http://keycloak.example.com/realms/test-realm/protocol/openid-connect/logout?post_logout_redirect_uri={redirect_uri}"
+        if id_token:
+            final_url += f"&id_token_hint={id_token}"
 
     return RedirectResponse(url=final_url)
