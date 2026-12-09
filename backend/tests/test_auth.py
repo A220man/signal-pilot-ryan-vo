@@ -299,7 +299,7 @@ async def test_logout_endpoint_redirects_with_keycloak_url(settings):
     app.dependency_overrides[get_settings] = lambda: settings
     try:
         client = TestClient(app)
-        resp = client.get("/api/v1/auth/logout")
+        resp = client.get("/api/v1/auth/logout", follow_redirects=False)
         assert resp.status_code in (302, 307, 303)
         loc = resp.headers["location"]
         assert "keycloak" in loc.lower() or "auth" in loc.lower()
