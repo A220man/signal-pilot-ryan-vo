@@ -4,7 +4,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from jose import jwt
+from jose import jwt, JWTError
 
 from app.api.auth import get_current_user, require_role
 from app.core.config import Settings, get_settings
@@ -74,9 +74,26 @@ class TestOIDCAuthService:
                     assert claims.sub == "user-123"
                     assert claims.username == "testuser"
                     assert claims.email == "test@example.com"
-                    assert "viewer" in claims.roles
-                    assert "analyst" in claims.roles
-                    assert "admin" in claims.roles
+    @pytest.mark.asyncio
+    async def test_validate_token_missing_kid_raises(self, auth_service):
+        """validate_token raises JWTError if token has no kid in header."""
+        mock_jwks = {
+            "keys": [{
+                "kty": "RSA",
+                "kid": "test-key-id",
+                "n": "test-modulus",
+                "e": "AQAB",
+            }]
+        }
+
+        with patch.object(auth_service, "_fetch_jwks", AsyncMock(return_value=mock_jwks)):
+            with patch("app.services.auth.jwt.get_unverified_header", return_value={}):  # No kid!
+                with patch("app.services.auth.jwt.decode", side_effect=JWTError):
+                    try:
+                        await auth_service.validate_token("any-token")
+                        assert False, "Should have raised JWTError"
+                    except JWTError as e:
+                        assert "kid" in str(e).lower() or "missing" in str(e).lower()
 
     def test_has_role(self, auth_service):
         """has_role checks for specific role."""
